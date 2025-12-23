@@ -2,7 +2,18 @@
 import argparse
 import sys
 import logging
+import io
 from pathlib import Path
+
+# TR: Windows terminal encoding sorununu çöz | EN: Fix Windows terminal encoding issue | RU: Исправить проблему кодировки терминала Windows
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except AttributeError:
+        # Python < 3.7 için fallback
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
 src_path = Path(__file__).parent / "src"
 sys.path.insert(0, str(src_path))

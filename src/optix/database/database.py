@@ -69,18 +69,17 @@ class Database:
             return False
         
         try:
-            created_by_input = result.get("created_by") or os.getenv("OPTIX_CREATED_BY")
+            # TR: created_by alanı için varsayılan değer (NOT NULL constraint nedeniyle) | EN: Default value for created_by field (due to NOT NULL constraint) | RU: Значение по умолчанию для поля created_by (из-за ограничения NOT NULL)
+            import uuid
+            created_by_input = result.get("created_by") or os.getenv("OPTIX_CREATED_BY", "optix-system")
             
-            if created_by_input:
-                import uuid
-                try:
-                    uuid.UUID(created_by_input)
-                    created_by = created_by_input
-                except ValueError:
-                    created_by = str(uuid.uuid5(uuid.NAMESPACE_DNS, created_by_input))
-            else:
-                import uuid
-                created_by = str(uuid.uuid5(uuid.NAMESPACE_DNS, "optix-system"))
+            # TR: created_by için UUID oluştur (string'den deterministik UUID) | EN: Generate UUID for created_by (deterministic UUID from string) | RU: Создать UUID для created_by (детерминированный UUID из строки)
+            try:
+                # TR: Geçerli UUID ise kullan | EN: Use if valid UUID | RU: Использовать, если действительный UUID
+                created_by = str(uuid.UUID(created_by_input))
+            except ValueError:
+                # TR: UUID değilse, string'den deterministik UUID oluştur | EN: If not UUID, create deterministic UUID from string | RU: Если не UUID, создать детерминированный UUID из строки
+                created_by = str(uuid.uuid5(uuid.NAMESPACE_DNS, created_by_input))
             
             # TR: Her metin için 3 versiyon kaydet | EN: Save 3 versions for each text | RU: Сохранить 3 версии для каждого текста
             texts = result.get("texts", [])
@@ -96,9 +95,15 @@ class Database:
                     "ts": str(result.get("ts", "")),
                     "text_index": i,
                     "confidence": confs[i] if i < len(confs) else 0.0,
-                    "box": json.dumps(boxes[i]) if i < len(boxes) else "[]",
-                    "created_by": created_by
+                    "box": json.dumps(boxes[i]) if i < len(boxes) else "[]"
                 }
+                
+                # TR: created_by alanını ekle (NOT NULL constraint nedeniyle gerekli) | EN: Add created_by field (required due to NOT NULL constraint) | RU: Добавить поле created_by (требуется из-за ограничения NOT NULL)
+                # TR: Not: Foreign key constraint hatası alıyorsanız, Supabase şemasında şunlardan birini yapın: | EN: Note: If you get foreign key constraint error, do one of the following in Supabase schema: | RU: Примечание: Если вы получаете ошибку ограничения внешнего ключа, сделайте одно из следующего в схеме Supabase:
+                # TR: 1. Foreign key constraint'i kaldırın: ALTER TABLE results DROP CONSTRAINT results_created_by_fkey; | EN: 1. Remove foreign key constraint: ALTER TABLE results DROP CONSTRAINT results_created_by_fkey; | RU: 1. Удалите ограничение внешнего ключа: ALTER TABLE results DROP CONSTRAINT results_created_by_fkey;
+                # TR: 2. created_by alanını nullable yapın: ALTER TABLE results ALTER COLUMN created_by DROP NOT NULL; | EN: 2. Make created_by nullable: ALTER TABLE results ALTER COLUMN created_by DROP NOT NULL; | RU: 2. Сделайте created_by nullable: ALTER TABLE results ALTER COLUMN created_by DROP NOT NULL;
+                # TR: 3. users tablosuna sistem kullanıcısı ekleyin (created_by UUID'si ile) | EN: 3. Add system user to users table (with created_by UUID) | RU: 3. Добавьте системного пользователя в таблицу users (с UUID created_by)
+                base_data["created_by"] = created_by
                 
                 # TR: Ham metin | EN: Raw text | RU: Исходный текст
                 raw_data = base_data.copy()

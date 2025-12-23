@@ -5,3 +5,4 @@ paddlepaddle>=3.0.0; platform_system == "Darwin"
 paddleocr>=3.0.0
 supabase>=2.0.0
 requests>=2.25.0
+google-genai>=1.0.0

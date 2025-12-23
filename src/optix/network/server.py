@@ -3,6 +3,7 @@ import logging
 import os
 import cv2 as cv
 import numpy as np
+import threading
 from typing import Optional, Dict
 
 from ..core.ocr import OCREngine
@@ -58,10 +59,13 @@ class OptixServer:
             
             while True:
                 try:
+                    print("TR: Bağlantı bekleniyor... | EN: Waiting for connection... | RU: Ожидание подключения...")
                     conn, address = self.server_socket.accept()
                     self.logger.info(f"TR: Bağlantı geldi: {address} | EN: Connection from: {address} | RU: Подключение от: {address}")
-                    print(f"TR: Yeni bağlantı: {address} | EN: New connection from: {address} | RU: Новое подключение от: {address}")
-                    self._process_connection(conn)
+                    print(f"TR: Yeni bağlantı kabul edildi: {address} | EN: New connection accepted: {address} | RU: Новое подключение принято: {address}")
+                    # TR: Bağlantıyı ayrı thread'de işle | EN: Process connection in separate thread | RU: Обработать подключение в отдельном потоке
+                    client_thread = threading.Thread(target=self._process_connection, args=(conn,), daemon=True)
+                    client_thread.start()
                 except KeyboardInterrupt:
                     self.logger.info("TR: Kapatma sinyali alındı | EN: Received shutdown signal | RU: Получен сигнал завершения")
                     break
@@ -76,9 +80,14 @@ class OptixServer:
     
     def _process_connection(self, conn: socket.socket):
         try:
+            # TR: Bağlantı bilgilerini al | EN: Get connection info | RU: Получить информацию о подключении
+            client_address = conn.getpeername()
+            print(f"TR: Bağlantı işleniyor: {client_address} | EN: Processing connection: {client_address} | RU: Обработка подключения: {client_address}")
+            
             while True:
                 image_data = self.network_handler.receive_image_data(conn)
                 if not image_data:
+                    print(f"TR: Bağlantı sonlandırıldı veya veri alınamadı: {client_address} | EN: Connection terminated or no data received: {client_address} | RU: Подключение завершено или данные не получены: {client_address}")
                     break
                 
                 if len(image_data) > self.config.image.max_image_size:

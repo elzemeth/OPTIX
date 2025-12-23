@@ -1,9 +1,16 @@
 import os
 import logging
-import requests
-import json
-from typing import List, Dict, Any
+from typing import List
 from dataclasses import dataclass
+
+try:
+    from google.genai import Client
+    from google.genai.types import GenerateContentConfig
+    GEMINI_AVAILABLE = True
+except ImportError:
+    GEMINI_AVAILABLE = False
+    Client = None
+    GenerateContentConfig = None
 
 @dataclass
 class ProcessedText:
@@ -16,14 +23,37 @@ class TurkishTextProcessor:
         self.logger = logging.getLogger(__name__)
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
         
+        if not GEMINI_AVAILABLE:
+            self.logger.warning("TR: google-genai paketi yüklü değil. Metin işleme devre dışı bırakılacak. | EN: google-genai package not installed. Text processing will be disabled. | RU: Пакет google-genai не установлен. Обработка текста будет отключена.")
+            self.enabled = False
+            return
+        
         if not self.api_key:
             self.logger.warning("TR: Gemini API anahtarı bulunamadı. Metin işleme devre dışı bırakılacak. | EN: Gemini API key not found. Text processing will be disabled. | RU: Ключ API Gemini не найден. Обработка текста будет отключена.")
             self.enabled = False
             return
+        
+        try:
+            # TR: Gemini API Client oluştur | EN: Create Gemini API Client | RU: Создать клиент Gemini API
+            self.client = Client(api_key=self.api_key)
             
-        self.base_url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
-        self.enabled = True
-        self.logger.info("TR: Türkçe metin işlemcisi başarıyla başlatıldı | EN: Turkish text processor initialized successfully | RU: Обработчик турецкого текста успешно инициализирован")
+            # TR: Gemini 2.5 Flash model adını belirle | EN: Set Gemini 2.5 Flash model name | RU: Установить имя модели Gemini 2.5 Flash
+            # TR: Model adı: gemini-2.5-flash veya gemini-2.0-flash-exp | EN: Model name: gemini-2.5-flash or gemini-2.0-flash-exp | RU: Имя модели: gemini-2.5-flash или gemini-2.0-flash-exp
+            self.model_name = 'gemini-2.5-flash'  # TR: Varsayılan model | EN: Default model | RU: Модель по умолчанию
+            
+            # TR: Generation config | EN: Generation config | RU: Конфигурация генерации
+            self.generation_config = GenerateContentConfig(
+                temperature=0.1,
+                top_k=1,
+                top_p=1,
+                max_output_tokens=1024,
+            )
+            
+            self.enabled = True
+            self.logger.info(f"TR: Türkçe metin işlemcisi başarıyla başlatıldı (google-genai, Model: {self.model_name}) | EN: Turkish text processor initialized successfully (google-genai, Model: {self.model_name}) | RU: Обработчик турецкого текста успешно инициализирован (google-genai, Модель: {self.model_name})")
+        except Exception as e:
+            self.logger.error(f"TR: Gemini API başlatılamadı: {e} | EN: Failed to initialize Gemini API: {e} | RU: Не удалось инициализировать Gemini API: {e}")
+            self.enabled = False
     
     def process_texts(self, texts: List[str]) -> List[ProcessedText]:
         if not self.enabled or not texts:
@@ -87,44 +117,32 @@ Düzeltilmiş metin:"""
             return text
     
     def _call_gemini_api(self, prompt: str) -> str:
-        url = f"{self.base_url}?key={self.api_key}"
-        
-        payload = {
-            "contents": [{
-                "parts": [{
-                    "text": prompt
-                }]
-            }],
-            "generationConfig": {
-                "temperature": 0.1,
-                "topK": 1,
-                "topP": 1,
-                "maxOutputTokens": 1024,
-            }
-        }
-        
-        headers = {
-            "Content-Type": "application/json"
-        }
-        
+        # TR: google-genai paketini kullan | EN: Use google-genai package | RU: Использовать пакет google-genai
         try:
-            response = requests.post(url, json=payload, headers=headers, timeout=30)
-            response.raise_for_status()
+            # TR: Model üzerinden içerik üret | EN: Generate content through model | RU: Генерировать контент через модель
+            response = self.client.models.generate_content(
+                model=f"models/{self.model_name}",
+                contents=prompt,
+                config=self.generation_config
+            )
             
-            result = response.json()
+            # TR: Yanıttan metni çıkar | EN: Extract text from response | RU: Извлечь текст из ответа
+            if hasattr(response, 'candidates') and len(response.candidates) > 0:
+                candidate = response.candidates[0]
+                if hasattr(candidate, 'content') and hasattr(candidate.content, 'parts'):
+                    if len(candidate.content.parts) > 0:
+                        text = candidate.content.parts[0].text
+                        if text:
+                            return text.strip()
             
-            if "candidates" in result and len(result["candidates"]) > 0:
-                candidate = result["candidates"][0]
-                if "content" in candidate and "parts" in candidate["content"]:
-                    return candidate["content"]["parts"][0]["text"]
-            
-            raise Exception("Invalid response format")
-            
-        except requests.exceptions.RequestException as e:
-            self.logger.error(f"TR: HTTP isteği başarısız: {e} | EN: HTTP request failed: {e} | RU: HTTP запрос не удался: {e}")
-            raise
+            raise Exception("TR: Boş yanıt alındı | EN: Empty response received | RU: Получен пустой ответ")
+                
         except Exception as e:
-            self.logger.error(f"TR: API çağrısı başarısız: {e} | EN: API call failed: {e} | RU: Вызов API не удался: {e}")
+            error_msg = str(e)
+            # TR: API key'i loglardan gizle | EN: Hide API key from logs | RU: Скрыть ключ API из логов
+            if self.api_key and self.api_key in error_msg:
+                error_msg = error_msg.replace(self.api_key, "***API_KEY***")
+            self.logger.error(f"TR: Gemini API çağrısı başarısız: {error_msg} | EN: Gemini API call failed: {error_msg} | RU: Вызов Gemini API не удался: {error_msg}")
             raise
     
     def is_available(self) -> bool:
